@@ -737,44 +737,44 @@ class ActaController {
         }
     }
 
-//    def sacarTexto(){
-//        def cn = dbConnectionService.getConnection()
-//        def contrato = Contrato.get(params.id)
-//
-//        def sql = "select pfrrfcont from prrf where sccn__id in (select sccn__id from sccn where acta__id = 318) order by sccn__id, prrfnmro;"
-//        def res = cn.execute(sql.toString())
-//
-//
-//    }
-
-
     def sacarTexto() {
         def cn = dbConnectionService.getConnection()
         def acta = Acta.get(params.id)
+        def obra = acta.contrato.oferta.concurso.obra
+        def fisc = janus.ejecucion.Planilla.findAllByContrato(acta.contrato, [sort: "id", order: "desc"]).first().fiscalizador
 
-        def sql = "select prrfcont from prrf where sccn__id in (select sccn__id from sccn " +
-                "where acta__id = ${params.id}) order by sccn__id, prrfnmro;"
+        def numero = "Contrato N. ${acta?.contrato?.codigo}"
+        def objeto = "Objeto. ${acta?.contrato?.objeto}"
+        def lugar = "Lugar. ${obra?.sitio}"
+        def ubicacion = "Ubicacion. Parroquia ${obra.parroquia.nombre} - Cantón ${obra.parroquia.canton.nombre}"
+        def monto = "Monto \$. ${acta.contrato.monto}"
+        def contratista = "Contratista. ${acta.contrato.oferta.proveedor.nombre}"
+        def fiscalizador = "Fiscalizador. ${fisc.titulo} ${fisc.nombre} ${fisc.apellido}"
 
-        println("sql " + sql)
+        //sql totales
+        def sqlTotalPlanillado = "select sum(plnlmnto) from plnl where cntr__id = ${acta?.contrato?.id} and tppl__id in (3,6,9);"
+        def sqlTotalObras = "select sum(plnlmnto) from plnl where cntr__id = ${acta?.contrato?.id} and tppl__id in (5);"
+        def sqlReajustes = "select sum (rjplvlor) from rjpl where plnl__id = (select plnl__id from plnl where tppl__id = 9 and cntr__id = ${acta?.contrato?.id});"
 
-        // 1. Usar rows en lugar de execute para obtener los datos devueltos
+        def totalObraEjecutada = "Total Obra Ejecutada: ${cn.firstRow(sqlTotalPlanillado?.toString()).sum ?: 0}"
+        def totalPlanillado = "Total Planillado: ${cn.firstRow(sqlTotalPlanillado?.toString()).sum ?: 0}"
+        def totalObrasAdicionales = "Total Obras Adicionales: ${cn.firstRow(sqlTotalObras?.toString()).sum ?: 0}"
+        def totalReajustes = "Total Reajustes: ${cn.firstRow(sqlReajustes?.toString()).sum ?: 0}"
+
+        def sql = "select acta.actadscr, sccn.sccnttlo, prrf.prrfcont, prrf.sccn__id " +
+                "from prrf, sccn, acta " +
+                "where prrf.sccn__id = sccn.sccn__id " +
+                "and sccn.acta__id = acta.acta__id " +
+                "and acta.acta__id = ${params.id} " +
+                "order by prrf.sccn__id, prrf.prrfnmro;"
+
         def filas = cn.rows(sql.toString())
 
-        // 2. Construir el contenido del archivo de texto
-        def sb = new StringBuilder()
-//        filas.each { fila ->
-//            // pfrrfcont es la columna seleccionada en tu SQL
-//            sb.append(fila.prrfcont ?: "").append("\n")
-//        }
-
-
-        filas.each { fila ->
-            def htmlOriginal = fila.prrfcont ?: ""
-
-            // Contenedor para el texto limpio de la fila actual
+        // limpiar HTML -> texto plano
+        def limpiarHtml = { String html ->
+            if (!html) return ""
             def sbTextoLimpio = new StringBuilder()
 
-            // Callback que captura únicamente los textos y los saltos de línea del parser
             def callback = new HTMLEditorKit.ParserCallback() {
                 @Override
                 void handleText(char[] data, int pos) {
@@ -786,24 +786,56 @@ class ActaController {
                 }
             }
 
-            // Ejecutar el limpiador sobre el String HTML
-            new ParserDelegator().parse(new StringReader(htmlOriginal), callback, true)
-
-            // Adjuntar el contenido limpio al buffer del archivo final separando los bloques
-            sb.append(sbTextoLimpio.toString().trim()).append("\n\n")
+            new ParserDelegator().parse(new StringReader(html), callback, true)
+            return sbTextoLimpio.toString().trim()
         }
 
+        def sb = new StringBuilder()
 
-        // 3. Configurar las cabeceras de la respuesta HTTP para forzar la descarga del .txt
+        sb.append(numero).append("\n")
+        sb.append(objeto).append("\n")
+        sb.append(lugar).append("\n")
+        sb.append(ubicacion).append("\n")
+        sb.append(monto).append("\n")
+        sb.append(contratista).append("\n")
+        sb.append(fiscalizador).append("\n")
+        sb.append(totalObraEjecutada).append("\n")
+        sb.append(totalPlanillado).append("\n")
+        sb.append(totalObrasAdicionales).append("\n")
+        sb.append(totalReajustes).append("\n\n")
+
+        // 1. actadscr limpio, una sola vez al inicio
+        if (filas) {
+            def actadscrLimpio = limpiarHtml(filas[0].actadscr)
+            if (actadscrLimpio) {
+                sb.append(actadscrLimpio).append("\n\n")
+            }
+        }
+
+        // 2. Agrupar por sección
+        def seccionActual = null
+
+        filas.each { fila ->
+            if (fila.sccn__id != seccionActual) {
+                seccionActual = fila.sccn__id
+                def titulo = fila.sccnttlo ?: ""
+                if (titulo.trim()) {
+                    sb.append(titulo.trim()).append("\n")
+                    sb.append("-" * titulo.trim().length()).append("\n")
+                }
+            }
+
+            def contenidoLimpio = limpiarHtml(fila.prrfcont)
+            sb.append(contenidoLimpio).append("\n\n")
+        }
+
         response.setContentType("text/plain; charset=UTF-8")
         response.setHeader("Content-disposition", "attachment; filename=\"acta_${acta.tipo}_contrato_${acta.contrato.codigo}.txt\"")
 
-        // 4. Escribir el contenido directamente en el flujo de salida
         response.outputStream << sb.toString()
         response.outputStream.flush()
 
-        return null // Evita que Grails intente renderizar una vista .gsp
+        return null
     }
-
 
 } //fin controller
