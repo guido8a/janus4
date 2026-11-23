@@ -4612,7 +4612,7 @@ class PlanillaController {
 //            println "dias_eje: $dias_eje dias: $dias"
 //            multaPlanilla = Math.round(((rjpl.last().acumuladoPlanillas < rjpl.last().acumuladoCronograma) ?
             multaPlanilla = Math.round(((rjpl.last().acumuladoPlanillas < cronograma) ?
-                    (plnl.contrato.monto - rjpl.last().acumuladoPlanillas) / 1000 * dias : 0) * 100) / 100
+                    (plnl.contrato.monto - rjpl.last().acumuladoPlanillas) * plnl.contrato.multaIncumplimiento / 1000 * dias : 0) * 100) / 100
             prmt = [:]
             prmt.planilla = plnl
             prmt.tipoMulta = TipoMulta.get(2) ////// 2 multa por incumplimiento cronograma
