@@ -4611,24 +4611,31 @@ class PlanillaController {
             dias = (dias > 0) ? dias : 0
 //            println "dias_eje: $dias_eje dias: $dias"
 //            multaPlanilla = Math.round(((rjpl.last().acumuladoPlanillas < rjpl.last().acumuladoCronograma) ?
+
+//            multaPlanilla = Math.round(((rjpl.last().acumuladoPlanillas < cronograma) ?
+//                    (plnl.contrato.monto - rjpl.last().acumuladoPlanillas) * plnl.contrato.multaIncumplimiento / 1000 * dias : 0) * 100) / 100
+
             multaPlanilla = Math.round(((rjpl.last().acumuladoPlanillas < cronograma) ?
-                    (plnl.contrato.monto - rjpl.last().acumuladoPlanillas) * plnl.contrato.multaIncumplimiento / 1000 * dias : 0) * 100) / 100
+                    (cronograma - rjpl.last().acumuladoPlanillas) * plnl.contrato.multaIncumplimiento / 1000 * dias : 0) * 100) / 100
             prmt = [:]
             prmt.planilla = plnl
             prmt.tipoMulta = TipoMulta.get(2) ////// 2 multa por incumplimiento cronograma
 
             if (plnl.tipoContrato == 'P') {
                 prmt.descripcion = "${plnl.contrato.multaIncumplimiento} x 1000 x ${dias} de " +
-                        "${formatoNum.format(plnl.contrato.monto - rjpl.last().acumuladoPlanillas)}"
+//                        "${formatoNum.format(plnl.contrato.monto - rjpl.last().acumuladoPlanillas)}"
+                        "${formatoNum.format(cronograma - rjpl.last().acumuladoPlanillas)}"
             } else {
                 prmt.descripcion = "${cmpl.multaIncumplimiento} x 1000 de ${formatoNum.format(cmpl.monto)}"
             }
+
+
 //            prmt.valorCronograma = rjpl.last().parcialCronograma
             prmt.valorCronograma = cronograma
             prmt.monto = multaPlanilla
             prmt.periodo = "${rjpl.last().mes}"
             prmt.dias = dias
-//            println "a insertar: ${prmt}"
+            println "a insertar: ${prmt}"
             insertaMulta(prmt)
         }
 
